@@ -1,0 +1,159 @@
+CleanAndClearMod.cs
+  
+using MelonLoader;
+using HarmonyLib;
+using System;
+using System.IO;
+using System.Collections;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using UnityEngine;
+using TMPro;
+using UnityEngine.UI;
+
+[assembly: MelonInfo(
+    typeof(CleanAndClear.CleanAndClearMod),
+    "Clean & Clear",
+    "1.1.0",
+    "You"
+)]
+
+[assembly: MelonGame("TVGS", "Schedule I")]
+
+namespace CleanAndClear
+{
+    public class CleanAndClearMod : MelonMod
+    {
+        private static readonly Dictionary<string, string> Replacements =
+            new Dictionary<string, string>(
+                StringComparer.OrdinalIgnoreCase)
+        {
+            { "fucking", "fricking" },
+            { "fucked", "fricked" },
+            { "fuck", "frick" },
+            { "shitty", "crappy" },
+            { "shit", "crap" },
+            { "bitch", "jerk" },
+            { "asshole", "jerk" },
+            { "damn", "darn" },
+            { "hell", "heck" }
+        };
+
+        private static readonly Regex WordPattern =
+            new Regex(
+                @"\b(?:fucking|fucked|fuck|shitty|shit|bitch|asshole|damn|hell)\b",
+                RegexOptions.IgnoreCase |
+                RegexOptions.Compiled
+            );
+
+        public static string CleanText(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+
+            return WordPattern.Replace(text, match =>
+            {
+                if (Replacements.TryGetValue(
+                    match.Value, out string replacement))
+                    return replacement;
+
+                return match.Value;
+            });
+        }
+
+        public override void OnInitializeMelon()
+        {
+            HarmonyInstance.PatchAll();
+
+            LoggerInstance.Msg("Clean & Clear loaded!");
+            LoggerInstance.Msg("Dialogue scanning enabled.");
+            LoggerInstance.Msg("Graffiti cleaning enabled.");
+        }
+
+        public override void OnSceneWasLoaded(
+            int buildIndex, string sceneName)
+        {
+            MelonCoroutines.Start(ClearGraffitiAfterDelay());
+        }
+
+        private IEnumerator ClearGraffitiAfterDelay()
+        {
+            yield return new WaitForSeconds(3f);
+
+            string savesRoot = Path.Combine(
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.UserProfile),
+                "AppData",
+                "LocalLow",
+                "TVGS",
+                "Schedule I",
+                "Saves"
+            );
+
+            if (!Directory.Exists(savesRoot))
+            {
+                LoggerInstance.Warning(
+                    "Saves folder not found.");
+                yield break;
+            }
+
+            foreach (string steamFolder in
+                Directory.GetDirectories(savesRoot))
+            {
+                foreach (string saveFolder in
+                    Directory.GetDirectories(steamFolder))
+                {
+                    string graffitiPath = Path.Combine(
+                        saveFolder, "Graffiti.json");
+
+                    if (!File.Exists(graffitiPath))
+                        continue;
+
+                    try
+                    {
+                        string backupPath = graffitiPath + ".bak";
+
+                        if (!File.Exists(backupPath))
+                            File.Copy(graffitiPath, backupPath);
+
+                        string clean =
+                            "{\"DataType\":\"GraffitiData\"," +
+                            "\"DataVersion\":0," +
+                            "\"GameVersion\":\"0.4.7\"," +
+                            "\"SpraySurfaces\":[]}";
+
+                        File.WriteAllText(graffitiPath, clean);
+
+                        LoggerInstance.Msg(
+                            "Graffiti cleared: " + saveFolder);
+                    }
+                    catch (Exception ex)
+                    {
+                        LoggerInstance.Error(ex.Message);
+                    }
+                }
+            }
+        }
+    }
+
+    // Automatically clean TextMeshPro text.
+    [HarmonyPatch(typeof(TMP_Text), "set_text")]
+    public static class CleanTMPDialogue
+    {
+        public static void Prefix(ref string __0)
+        {
+            __0 = CleanAndClearMod.CleanText(__0);
+        }
+    }
+
+    // Automatically clean standard Unity UI text.
+    [HarmonyPatch(typeof(UnityEngine.UI.Text), "set_text")]
+    public static class CleanUnityDialogue
+    {
+        public static void Prefix(ref string __0)
+        {
+            __0 = CleanAndClearMod.CleanText(__0);
+        }
+    }
+}
+Add Clean & Clear mod source
